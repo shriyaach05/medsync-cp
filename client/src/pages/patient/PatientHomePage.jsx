@@ -8,7 +8,9 @@ import { Modal } from '../../components/Modal';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { EmptyState } from '../../components/EmptyState';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
+import { ReplyViewModal } from '../../components/ReplyViewModal';
 import { AddDocumentModal } from './AddDocumentModal';
+import { EditDocumentModal } from './EditDocumentModal';
 import { SummaryModal } from './SummaryModal';
 import { ShareModal } from './ShareModal';
 import './PatientPortal.css';
@@ -26,10 +28,13 @@ export function PatientHomePage() {
   const [shareOpen, setShareOpen] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
+  const [editReport, setEditReport] = useState(null);
   const [pdfReport, setPdfReport] = useState(null);
   const [summaryReport, setSummaryReport] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [replies, setReplies] = useState([]);
+  const [replyView, setReplyView] = useState(null); // replies for one report
 
   const fetchReports = useCallback(async () => {
     setLoading(true);
@@ -47,6 +52,32 @@ export function PatientHomePage() {
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
+
+  // Doctor replies, grouped by the report they belong to
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/replies')
+      .then((data) => {
+        if (active) setReplies(data.replies || []);
+      })
+      .catch(() => {
+        // Replies are optional on this page; reports still load without them
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const repliesByReport = useMemo(() => {
+    const map = {};
+    for (const reply of replies) {
+      const key = String(reply.report);
+      if (!map[key]) map[key] = [];
+      map[key].push(reply);
+    }
+    return map;
+  }, [replies]);
 
   const filteredTimeline = useMemo(() => {
     if (!doctorFilter) return timeline;
@@ -134,11 +165,12 @@ export function PatientHomePage() {
                 }
               }}
             >
-              📤 Send to doctor {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+              Send to doctor {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
             </Button>
           )}
-          <Button onClick={() => setAddOpen(true)} size="lg">
-            <span aria-hidden="true">＋</span> Add document
+          <Button onClick={() => setAddOpen(true)} size="lg" className="ms-btn--add">
+            <span className="ms-add-icon" aria-hidden="true">+</span>
+            Add document
           </Button>
         </div>
       </div>
@@ -181,7 +213,6 @@ export function PatientHomePage() {
         <SkeletonCard count={3} />
       ) : filteredTimeline.length === 0 ? (
         <EmptyState
-          icon="📋"
           title={doctorFilter ? 'No reports for this doctor' : 'No medical documents yet'}
           description={
             doctorFilter
@@ -225,8 +256,8 @@ export function PatientHomePage() {
                           <div>
                             <h3 className="ms-report-card__title">{report.reason}</h3>
                             <div className="ms-report-card__meta">
-                              <span>🩺 {report.doctorName}</span>
-                              <span>📅 {formatDate(report.visitDate)}</span>
+                              <span>Doctor: {report.doctorName}</span>
+                              <span>Date: {formatDate(report.visitDate)}</span>
                             </div>
                           </div>
                         </div>
@@ -239,14 +270,21 @@ export function PatientHomePage() {
                           size="sm"
                           onClick={() => setPdfReport(report)}
                         >
-                          📄 View PDF
+                          View PDF
                         </Button>
                         <Button
                           variant="secondary"
                           size="sm"
                           onClick={() => setSummaryReport(report)}
                         >
-                          ✨ {report.summaryStatus === 'completed' ? 'View Summary' : 'Summary'}
+                          {report.summaryStatus === 'completed' ? 'View Summary' : 'Summary'}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditReport(report)}
+                        >
+                          Edit
                         </Button>
                         <Button
                           variant="ghost"
@@ -254,8 +292,17 @@ export function PatientHomePage() {
                           onClick={() => setDeleteTarget(report)}
                           style={{ color: 'var(--color-error)' }}
                         >
-                          🗑 Delete
+                          Delete
                         </Button>
+                        {repliesByReport[report._id]?.length > 0 && (
+                          <Button
+                            size="sm"
+                            className="ms-btn--reply"
+                            onClick={() => setReplyView(repliesByReport[report._id])}
+                          >
+                            View Reply ({repliesByReport[report._id].length})
+                          </Button>
+                        )}
                       </div>
                     </Card>
                   );
@@ -298,11 +345,25 @@ export function PatientHomePage() {
         onSaved={() => fetchReports()}
       />
 
+      <EditDocumentModal
+        isOpen={Boolean(editReport)}
+        onClose={() => setEditReport(null)}
+        report={editReport}
+        onSaved={() => fetchReports()}
+      />
+
       <PdfViewerModal
         isOpen={Boolean(pdfReport)}
         onClose={() => setPdfReport(null)}
         title={pdfReport?.reason}
         endpoint={pdfReport ? `/reports/${pdfReport._id}/file` : ''}
+      />
+
+      <ReplyViewModal
+        isOpen={Boolean(replyView)}
+        onClose={() => setReplyView(null)}
+        replies={replyView || []}
+        title="Doctor Reply"
       />
 
       <SummaryModal
